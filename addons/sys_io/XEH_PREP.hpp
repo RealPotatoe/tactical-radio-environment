@@ -6,3 +6,4 @@ PREP(handleExtensionCallback);
 PREP(server);
 PREP(ping);
 PREP(ts3ChannelMove);
+PREP(openManpackInvite);

@@ -12,6 +12,18 @@ title: Installation
 - Launch TeamSpeak 3, enable the TRE plugin and disable the ACRE2 plugin in the `Tools -> Options -> Addons` window.
 
 
+### Manpack instead of TeamSpeak
+
+[Manpack](https://github.com/ZsombiiHUN/manpack) is an open-source voice app that TRE can use instead of TeamSpeak 3. Everyone on the game server has to use the same one.
+
+- Install Manpack and start it once. Then start Arma 3 with TRE: it copies its plugin to `%APPDATA%\Manpack\plugins\`, also while Manpack is running.
+- Manpack asks whether to switch the plugin on. It loads later updates of the plugin by itself.
+- In Manpack, people in your channel who do not run TRE are marked `no TRE`. Click a person to see their TRE version and whether their game is connected.
+- [Channel switching](ts-channel-switching.md) and [battlefield sound](radio-background.md) work as in TeamSpeak.
+- Game servers can invite their players: an admin chooses "Copy invite link" in Manpack and pastes it into the server's addon setting "Manpack Invite Link". Ten seconds after joining, players who are on no voice server yet are asked by Manpack whether to join it. Everybody who gets onto the game server also gets the link, and with it the voice server's password. Players can turn this off with "Open Manpack Invites". It needs the installed Manpack; a copy that was only unpacked does not open links.
+- TeamSpeak can stay installed. Only one voice app can be connected to the game: the first one that connects to a voice server gets it. TRE in the other one says so, and TeamSpeak keeps working without TRE until you disconnect Manpack and reconnect TeamSpeak.
+
+
 ### Manual
 
 - Download `tre-<version>.zip` from the [latest release](https://github.com/ZsombiiHUN/tactical-radio-environment/releases/latest) and extract it to your hard drive.
@@ -48,8 +60,8 @@ Server administrators can get available settings using the [export/import featur
 
 ### Troubleshooting
 
-- **TRE is not connected to TeamSpeak**  
-Make sure to launch both Arma 3 (Steam) and TeamSpeak 3 as admin, or neither.
+- **TRE is not connected to TeamSpeak / Manpack**  
+Make sure to launch both Arma 3 (Steam) and TeamSpeak 3 or Manpack as admin, or neither.
 
 - **Radio beeps not audible on dedicated server**  
 Make sure your `server.cfg` has `"b64"` whitelisted in `allowedLoadFileExtensions[]` and `allowedPreprocessFileExtensions[]` if you are using that. Let your server administrator know if you have no idea what this means.
