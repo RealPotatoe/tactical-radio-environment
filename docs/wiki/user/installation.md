@@ -20,6 +20,7 @@ title: Installation
 - Manpack asks whether to switch the plugin on. It loads later updates of the plugin by itself.
 - In Manpack, people in your channel who do not run TRE are marked `no TRE`. Click a person to see their TRE version and whether their game is connected.
 - [Channel switching](ts-channel-switching.md) and [battlefield sound](radio-background.md) work as in TeamSpeak.
+- Game servers can invite their players: an admin chooses "Copy invite link" in Manpack and pastes it into the server's addon setting "Manpack Invite Link". Ten seconds after joining, players who are on no voice server yet are asked by Manpack whether to join it. Everybody who gets onto the game server also gets the link, and with it the voice server's password. Players can turn this off with "Open Manpack Invites". It needs the installed Manpack; a copy that was only unpacked does not open links.
 - TeamSpeak can stay installed. Only one voice app can be connected to the game: the first one that connects to a voice server gets it. TRE in the other one says so, and TeamSpeak keeps working without TRE until you disconnect Manpack and reconnect TeamSpeak.
 
 

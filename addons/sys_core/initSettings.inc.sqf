@@ -110,6 +110,25 @@
     {if (!isNull (findDisplay 46)) then {call EFUNC(sys_io,ts3ChannelMove)};}
 ] call CBA_fnc_addSetting;
 
+// Invite to the unit's Manpack server, for players who are on no voice server
+[
+    QGVAR(manpackInvite),
+    "EDITBOX",
+    [localize LSTRING(manpackInvite_displayName), localize LSTRING(manpackInvite_description)],
+    "TRE",
+    ["", true],
+    true
+] call CBA_fnc_addSetting;
+
+[
+    QGVAR(manpackInviteOpen),
+    "CHECKBOX",
+    [localize LSTRING(manpackInviteOpen_displayName), localize LSTRING(manpackInviteOpen_description)],
+    "TRE",
+    true,
+    false
+] call CBA_fnc_addSetting;
+
 // Difficulty settings
 // Interference
 [

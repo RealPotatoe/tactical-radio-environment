@@ -29,6 +29,12 @@
             <Chinesesimp>TRE 没有与TeamSpeak / Manpack连接！</Chinesesimp>
             <Turkish>TRE TeamSpeak'e / Manpack'e bağlı değil!</Turkish>
         </Key>
+        <Key ID="STR_TRE_sys_io_manpackInviteOpened">
+            <English>This server has a voice server. Manpack asks whether you want to join it.</English>
+        </Key>
+        <Key ID="STR_TRE_sys_io_manpackMissing">
+            <English>This server has a Manpack voice server, but Manpack is not installed on this PC.</English>
+        </Key>
         <Key ID="STR_TRE_sys_io_noPingReturn">
             <English>TRE PIPE ERROR: No ping return, attempting to reattach named pipe.</English>
             <Czech>TRE PIPE ERROR: Žádný ping, pokus o opětovné připojení pojmenovaného potrubí.</Czech>

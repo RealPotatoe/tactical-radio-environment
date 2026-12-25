@@ -1,8 +1,10 @@
 """What run_manpack.py checks in the running games, one function per scene. Each leaves the games as it found them:
 both players on foot, alive, 2 m apart, with their radios on channel 1."""
 import subprocess
+import tempfile
 import time
 
+import invite_handler
 from test_manpack import check
 
 SCENES = {}
@@ -369,6 +371,51 @@ def crowd(t):
         check("people without TRE are not heard in the game", level < -60, f"{level:.0f} dBFS")
         t.heard("radio with all of them talking", "p1", "p2", "radio")
         t.heard("radio the other way with all of them talking", "p2", "p1", "radio")
+    place(t, "p2", 2)
+
+
+@scene
+def invite(t):
+    """A player joins without being on the voice server: the game server's invite brings them there."""
+    use(t, "PRC152")
+    place(t, "p2", 900)
+    voice = t.voices["p2"]
+    link = t.invite.replace("manpack:", invite_handler.SCHEME+":")
+    ask = "[] call tre_sys_io_fnc_openManpackInvite"
+
+    def offer(text):
+        """As an admin does it, in the settings of the server"""
+        t.game.run("server", "!['tre_sys_core_manpackInvite', _this select 0, 0, 'server'] call CBA_settings_fnc_set; 1", text)
+        assert all(t.game.wait(m, f"tre_sys_core_manpackInvite == '{text}'") for m in BOTH), "the setting did not arrive"
+
+    with tempfile.TemporaryDirectory(prefix="tre_invite_") as folder, invite_handler.handler(folder) as opened:
+        voice.close()
+        check("invite: the game notices that Manpack is gone", t.game.wait("p2", "tre_sys_io_pipeCode != '1'", 20))
+        check("invite: nothing happens on a server without one", t.game.run("p2", "!"+ask) == "")
+        offer(link[:-5])
+        check("invite: half a link is not opened", t.game.run("p2", "!"+ask) == "invalid")
+        offer(link)
+        t.game.run("p2", "!tre_sys_core_manpackInviteOpen = false; 1")
+        check("invite: not for players who do not want it", t.game.run("p2", "!"+ask) == "")
+        t.game.run("p2", "!tre_sys_core_manpackInviteOpen = true; 1")
+        check("invite: nothing was opened so far", opened() == [], str(opened()))
+        # What the game does when a player comes in
+        for machine in BOTH:
+            t.game.run(machine, "!call tre_sys_io_fnc_missionDisplayLoad; 1")
+        check("invite: opened for the player without a voice server", voice.wait(opened, 20))
+        time.sleep(3)
+        check("invite: once, and not for the one who is there already", opened() == [[link]], str(opened()))
+        offer("")
+    # The player clicks "Join"
+    voice.launch(t.invite)
+    check("invite: then TRE connects", voice.wait(lambda: voice.logged("TRE is ready"), 20)
+          and voice.wait(lambda: voice.state()["in_game"] == 1, 20))
+    check("invite: and moves the player to the channel", voice.wait(lambda: voice.state()["channel"] == 2, 15))
+    known = t.game.wait("p2", f"tre_sys_core_ts3id == {voice.state()['id']}", 15)
+    check("invite: and the game knows the player's new ID", known)
+    time.sleep(2)
+    t.heard("invite: radio to the player who came by it", "p1", "p2", "radio")
+    t.heard("invite: radio from them", "p2", "p1", "radio")
     place(t, "p2", 2)
 
 

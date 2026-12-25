@@ -6,7 +6,7 @@
  *  - the reader thread reads whole pipe messages (any length) and hands them to the game.
  *
  * Interfaces:
- *  - RVExtensionArgs (current): "connect", "send", "close", "reset", "status", "version".
+ *  - RVExtensionArgs (current): "connect", "send", "close", "reset", "status", "version", "openInvite".
  *    Incoming messages are delivered through the extension callback as
  *    ("tre_arma", "msg", <message>); a lost connection is reported as ("tre_arma", "disconnected", <reason>).
  *  - RVExtension (legacy): "0" connect, "1" close, "2<msg>" send, "3" read, "4" reset.
@@ -16,6 +16,10 @@
  */
 #include "compat.h"
 #include "Macros.h"
+#include "ManpackInvite.h"
+
+#include <objbase.h>
+#include <shellapi.h>
 
 #include <atomic>
 #include <cctype>
@@ -28,6 +32,9 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "ole32.lib")
 
 // Test builds can set ACRE_PIPE_SUFFIX to talk to a test server instead of the real TeamSpeak plugin.
 #ifdef ACRE_PIPE_SUFFIX
@@ -456,6 +463,53 @@ namespace {
         static PipeClient *const instance = new PipeClient();
         return *instance;
     }
+
+    // Tests register a program of their own for links like these, so that they never reach the real Manpack.
+#ifdef TRE_TEST_PIPES
+    const std::string INVITE_SCHEME = "manpack-tretest";
+#else
+    const std::string INVITE_SCHEME = "manpack";
+#endif
+    // A mission must not be able to open one window after the other.
+    constexpr ULONGLONG INVITE_PAUSE_MS = 5000;
+
+    // Lets Manpack ask the player whether to join. "opened", or why not: "invalid" link, "missing" Manpack, "busy".
+    std::string openInvite(const std::string &text) {
+        std::string invite;
+        if (!tre::readManpackInvite(text, INVITE_SCHEME, invite)) {
+            return "invalid";
+        }
+        // Without this check, Windows would ask the player which program to use.
+        const std::string command = INVITE_SCHEME + "\\shell\\open\\command";
+        DWORD size = 0;
+        if (RegGetValueA(HKEY_CLASSES_ROOT, command.c_str(), nullptr, RRF_RT_REG_SZ, nullptr, nullptr, &size) != ERROR_SUCCESS || size <= 1) {
+            return "missing";
+        }
+        static std::atomic<ULONGLONG> next{0};
+        const ULONGLONG now = GetTickCount64();
+        ULONGLONG due = next.load();
+        if (now < due || !next.compare_exchange_strong(due, now + INVITE_PAUSE_MS)) {
+            return "busy";
+        }
+        // Starting a program can take a while, and the game must not wait for it. The thread needs this DLL to stay.
+        HMODULE self = nullptr;
+        GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+            reinterpret_cast<LPCSTR>(&RVExtensionArgs), &self);
+        std::thread([invite]() {
+            const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+            SHELLEXECUTEINFOA info = {};
+            info.cbSize = sizeof(info);
+            info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+            info.lpVerb = "open";
+            info.lpFile = invite.c_str();
+            info.nShow = SW_SHOWNORMAL;
+            ShellExecuteExA(&info);
+            if (SUCCEEDED(com)) {
+                CoUninitialize();
+            }
+        }).detach();
+        return "opened";
+    }
 }
 
 void __stdcall RVExtensionVersion(char *output, int outputSize) {
@@ -502,6 +556,11 @@ int __stdcall RVExtensionArgs(char *output, int outputSize, const char *function
     if (command == "version") {
         writeOutput(output, outputSize, ACRE_VERSION);
         return 0;
+    }
+    if (command == "openInvite") {
+        const std::string result = openInvite((argc > 0) ? unquote(argv[0]) : "");
+        writeOutput(output, outputSize, result);
+        return (result == "opened") ? 0 : 1;
     }
     return -1;
 }

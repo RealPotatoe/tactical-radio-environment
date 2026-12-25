@@ -13,6 +13,7 @@ would install the plugin into the real TeamSpeak and Manpack, are left out.
 """
 import argparse
 import ctypes
+import hashlib
 from contextlib import ExitStack, contextmanager
 import json
 import os
@@ -43,13 +44,18 @@ class Voice(test_manpack.Player):
         self.work = root/name
         (self.work/"local"/"Arma 3").mkdir(parents=True)
         self.plugin, = map(str, (build/"bin").rglob("ACRE2Manpack.dll"))
+        self.manpack = manpack
+        self.launch(server)
+        stack.callback(self.close)
+
+    def launch(self, server):
+        """Starts Manpack; also to start it again after close(). server: an address or an invite link"""
         self.lines = []
-        self.proc = subprocess.Popen([str(manpack/"manpack-headless.exe"), server, str(self.work), self.plugin],
+        self.proc = subprocess.Popen([str(self.manpack/"manpack-headless.exe"), server, str(self.work), self.plugin],
                                      env=dict(os.environ, LOCALAPPDATA=str(self.work/"local")), stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
         self.reader = test_manpack.threading.Thread(target=self.read, daemon=True)
         self.reader.start()
-        stack.callback(self.close)
 
     def end_game(self):
         pass
@@ -122,8 +128,9 @@ class Test:
         "radio": ("[-1] call tre_sys_core_fnc_handleMultiPttKeyPress", "[-1] call tre_sys_core_fnc_handleMultiPttKeyPressUp"),
     }
 
-    def __init__(self, game, voices, out, restart_server, crowd):
+    def __init__(self, game, voices, out, restart_server, crowd, invite):
         self.game, self.voices, self.out = game, voices, out
+        self.invite = invite  # a link to the voice server
         self.restart_server, self.crowd = restart_server, crowd
         self.mic = syllables(123)
         self.ids = {}
@@ -253,7 +260,8 @@ def two_players(args):
         exit_code, answer = game.shakedown("session", "start", "--setup", args.setup, timeout=400)
         try:
             assert exit_code == 0, answer
-            yield Test(game, voices, out, start_server, crowd)
+            fingerprint = hashlib.sha256((root/"server"/"server-cert.der").read_bytes()).hexdigest()
+            yield Test(game, voices, out, start_server, crowd, f"manpack://{address}?fingerprint={fingerprint}")
             _, errors = game.shakedown("errors")
             (out/"errors.json").write_text(json.dumps(errors, indent=1), encoding="utf-8")
             found = errors if isinstance(errors, list) else errors.get("errors", [])

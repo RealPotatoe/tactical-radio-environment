@@ -3,10 +3,15 @@
 Usage: python -I test_arma_dll.py <path to test dll from a TRE_TEST_BUILD build (Arma2TS.dll)>
 """
 import ctypes
+from pathlib import Path
 import sys
+import tempfile
 import threading
 import time
 from ctypes import wintypes
+
+sys.path.insert(0, str(Path(__file__).parent))
+import invite_handler  # noqa: E402
 
 DLL_PATH = sys.argv[1]
 FROM_TS = b"\\\\.\\pipe\\tre_comm_pipe_fromTS_tretest"  # server writes, game reads
@@ -267,6 +272,24 @@ ts.close()
 wait_for(lambda: call_legacy("3") == "_JERR_FALSE", 5)
 check("legacy: broken pipe reported once as _JERR_FALSE, then _JERR_NOCONNECT", call_legacy("3") == "_JERR_NOCONNECT")
 call_legacy("1")
+
+# 10. Invites to a Manpack server
+LINK = invite_handler.SCHEME + "://voice.example.com:24800?password=a%20b&fingerprint=" + "0f" * 32
+res, code = call_args("openInvite", [LINK])
+check("invite: says that Manpack is missing", (res, code) == ("missing", 1), res)
+with tempfile.TemporaryDirectory(prefix="tre_invite_") as folder, invite_handler.handler(folder) as opened:
+    refused = [call_args("openInvite", args)[0] for args in
+               ([], [""], [LINK[:-1]], [LINK.replace("-tretest", "")], ["https://example.com"], [LINK + '" --profile "x'])]
+    check("invite: anything else is refused", refused == ["invalid"] * 6, str(refused))
+    start = time.perf_counter()
+    res, code = call_args("openInvite", [f" <{LINK}> "])
+    elapsed = time.perf_counter() - start
+    check("invite: opened, without holding up the game", (res, code) == ("opened", 0) and elapsed < .05, f"{res} {elapsed * 1000:.1f} ms")
+    again, _ = call_args("openInvite", [LINK])
+    check("invite: not one window after the other", again == "busy", again)
+    wait_for(opened)
+    time.sleep(1)
+    check("invite: arrives once, whole and as one argument", opened() == [[LINK]], str(opened()))
 
 failed = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")

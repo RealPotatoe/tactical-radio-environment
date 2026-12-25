@@ -494,6 +494,18 @@
         <Key ID="STR_TRE_sys_core_loweredRx">
             <English>Receiving with headset lowered.</English>
         </Key>
+        <Key ID="STR_TRE_sys_core_manpackInviteOpen_description">
+            <English>When you join a game server that has a Manpack voice server and you are on no voice server yet, Manpack comes to the front and asks whether to join it.</English>
+        </Key>
+        <Key ID="STR_TRE_sys_core_manpackInviteOpen_displayName">
+            <English>Open Manpack Invites</English>
+        </Key>
+        <Key ID="STR_TRE_sys_core_manpackInvite_description">
+            <English>Invite link of your Manpack server (in Manpack: Copy invite link). Players who join without being on a voice server are asked by Manpack whether to join it. Everybody on this game server gets the link, and with it the voice server's password. Leave empty to turn off.</English>
+        </Key>
+        <Key ID="STR_TRE_sys_core_manpackInvite_displayName">
+            <English>Manpack Invite Link</English>
+        </Key>
         <Key ID="STR_TRE_sys_core_mutedRadio">
             <English>Radio transmission is disabled.</English>
         </Key>

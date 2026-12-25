@@ -1,9 +1,11 @@
 // Checks how the TeamSpeak plugin treats messages it did not create itself:
 //  - which plugin commands from other TeamSpeak clients it accepts (ACRE2Shared/RemoteCommand.h),
 //  - that text sent as character codes arrives as UTF-8 (ACRE2Shared/CharacterCodes.h),
+//  - which invites to a Manpack server from the game are opened (ACRE2Shared/ManpackInvite.h),
 //  - that missing or malformed parameters read as empty values instead of null (CTextMessage, IMessage).
 
 #include "CharacterCodes.h"
+#include "ManpackInvite.h"
 #include "RemoteCommand.h"
 #include "TextMessage.h"
 
@@ -136,6 +138,37 @@ int main() {
             && tre::encodeCharacterCodes("\xED\xA0\x80") == "63 63 63", "bytes that are not UTF-8 become question marks");
         const std::string name = "Hadm\xC5\xB1velet, \xF0\x9F\x93\xBB \xD0\x9E";
         check(decodes(tre::encodeCharacterCodes(name).c_str(), name), "a name survives both ways");
+    }
+
+    // Invites to a Manpack server: the game server chose the text
+    {
+        const std::string print(64, 'a');
+        const std::string link = "manpack://voice.example.com:24800?password=a%20b-1&fingerprint=" + print;
+        const auto reads = [](const std::string &text, const std::string &expected) {
+            std::string invite;
+            return tre::readManpackInvite(text, "manpack", invite) && invite == expected;
+        };
+        const auto refuses = [](const std::string &text) {
+            std::string invite = "untouched";
+            return !tre::readManpackInvite(text, "manpack", invite) && invite == "untouched";
+        };
+        const std::string open = "manpack://[2001:db8::1]:24800?fingerprint=" + print;
+        check(reads(link, link) && reads(open, open), "invites with and without a password");
+        check(reads(" <" + link + ">\r\n", link) && reads("`" + link + "`", link), "what a chat puts around a link is removed");
+        check(refuses("") && refuses(" ") && refuses("manpack") && refuses("manpack://"), "no link");
+        check(refuses("https://example.com/?fingerprint=" + print) && refuses("C:\\Windows\\System32\\calc.exe")
+            && refuses("file://pc/share/a.exe?fingerprint=" + print) && refuses("manpackx://a?fingerprint=" + print),
+            "nothing but Manpack is ever started");
+        check(refuses(link.substr(0, link.size() - 1)) && refuses(link + "a") && refuses("manpack://a?password=b")
+            && refuses("manpack://?fingerprint=" + print) && refuses("manpack://a?password=b&password=c&fingerprint=" + print),
+            "incomplete links and others that Manpack would not have made");
+        bool harmless = true;
+        for (const char odd : std::string("\"' \\/&|<>^`;$\n\t") + '\0') {
+            harmless = harmless && refuses("manpack://a" + std::string(1, odd) + "b?fingerprint=" + print)
+                && refuses("manpack://a?password=b" + std::string(1, odd) + "c&fingerprint=" + print);
+        }
+        check(harmless, "no character that could start another argument or command");
+        check(refuses("manpack://" + std::string(2000, 'a') + "?fingerprint=" + print), "a link that is too long");
     }
 
     std::printf("\n%d of %d checks passed\n", g_checks - g_failures, g_checks);
