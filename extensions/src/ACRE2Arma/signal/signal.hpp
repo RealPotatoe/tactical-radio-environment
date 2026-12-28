@@ -1,8 +1,8 @@
 #pragma once
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
-#include <limits>
 #include "shared.hpp"
 #include "controller.hpp"
 #include <sstream>
@@ -68,6 +68,33 @@ namespace acre {
 
             // Antennas that failed to load. Written and read only on the worker thread.
             std::vector<std::string> _failed_antennas;
+
+            static constexpr uint32_t signal_map_image_size = 4096u;
+            static constexpr size_t signal_map_max_id_length = 128u;
+
+            // Letters, digits, "_" and "-": the id is also the name of the image file
+            static bool _is_valid_map_id(const std::string &id_) {
+                return !id_.empty() && (id_.length() <= signal_map_max_id_length) && std::all_of(id_.begin(), id_.end(), [](const unsigned char c) {
+                    return (c < 0x80) && (std::isalnum(c) || (c == '_') || (c == '-'));
+                });
+            }
+
+            // Developer tool, does nothing if the Arma 3 tools are not on the P: drive
+            static void _convert_to_paa(const std::string &png_path_) {
+                static const char converter[] = "P:\\TexView2\\Pal2PacE.exe";
+                std::string command_line = "\"" + std::string(converter) + "\" \"" + png_path_ + "\"";
+
+                STARTUPINFOA startup_info = {};
+                startup_info.cb = sizeof(startup_info);
+                PROCESS_INFORMATION process_info = {};
+                if (!CreateProcessA(converter, &command_line[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup_info, &process_info)) {
+                    LOG(INFO) << "Signal map not converted, " << converter << " did not start, e=" << GetLastError();
+                    return;
+                }
+                WaitForSingleObject(process_info.hProcess, INFINITE);
+                CloseHandle(process_info.hThread);
+                CloseHandle(process_info.hProcess);
+            }
 
             float32_t _get_percentage(const float32_t s_, const float32_t min_, const float32_t max_) {
                 return (std::min)((std::max)(((s_ - min_) / (max_ - min_)), 0.0f), 1.0f);
@@ -183,7 +210,12 @@ namespace acre {
             bool load(const arguments & args_, std::string & result) {
                 bool loaded = false;
                 LOG(INFO) << "Attempting to load map from PBO...";
-                acre::wrp::LandscapeResult map_load_result = acre::signal::map_loader::get().get_map(args_.as_string(0), _map, loaded);
+                acre::wrp::LandscapeResult map_load_result = acre::wrp::LandscapeResult::Failure;
+                try {
+                    map_load_result = acre::signal::map_loader::get().get_map(args_.as_string(0), _map, loaded);
+                } catch (const std::exception &e) {
+                    LOG(ERROR) << "Exception while loading map: " << e.what();
+                }
                 if (map_load_result > acre::wrp::LandscapeResult::Failure) { //Return 0 = OKAY, -1 RECOVERD, -2 FAILURE
                     LOG(INFO) << "Map Loaded, Error Status: " << static_cast<int32_t>(map_load_result);
                     LOG(INFO) << (loaded ? "Using the map that is already loaded." : "Map read from its PBO.");
@@ -433,7 +465,8 @@ namespace acre {
                 const float32_t start_x = start_pos.x;
                 const float32_t start_y = start_pos.y;
 
-                if (!_map) {
+                if (!_map || !_is_valid_map_id(id)) {
+                    _total_signal_map_steps = 0;
                     result = "[]";
                     return true;
                 }
@@ -445,10 +478,9 @@ namespace acre {
 
                 const double cols = std::floor(static_cast<double>(width) / sample_size);
                 const double rows = std::floor(static_cast<double>(height) / sample_size);
-                const auto max_steps = (std::numeric_limits<uint32_t>::max)();
+                constexpr double max_steps = static_cast<double>(signal_map_image_size) * signal_map_image_size;
                 std::vector<signal_map_result> samples;
-                if (!(static_cast<double>(sample_size) <= max_steps && cols >= 1 && rows >= 1 && cols * rows <= max_steps)
-                    || cols * rows > samples.max_size()) {
+                if (!(static_cast<double>(sample_size) <= max_steps && cols >= 1 && rows >= 1 && cols * rows <= max_steps)) {
                     _total_signal_map_steps = 0;
                     result = "[]";
                     return true;
@@ -475,10 +507,10 @@ namespace acre {
                 signal_map_chunk(&samples, start_y, start_x, 0, count_y, count_x, sample_size,
                     rx_antenna_height, tx_pos, tx_dir, tx_antenna, rx_antenna, f, power, 12.0f, omnidirectional);
 
-                constexpr uint32_t edge = 4096;
+                constexpr uint32_t edge = signal_map_image_size;
                 const auto square = static_cast<uint32_t>(sample_size);
                 const uint32_t visible = 1 + (edge - 1) / square;
-                std::vector<uint8_t> png_data(edge * edge * 4, 0);
+                std::vector<uint8_t> png_data(static_cast<size_t>(edge) * edge * 4u, 0);
                 for (uint32_t y = 0; y < (std::min)(count_y, visible); ++y) {
                     for (uint32_t x = 0; x < (std::min)(count_x, visible); ++x) {
                         const float32_t s = samples[static_cast<size_t>(y) * count_x + x].result.result_dbm;
@@ -492,16 +524,20 @@ namespace acre {
                 const uint32_t error = lodepng::encode(png, png_data, edge, edge, state);
 
                 char path[FILENAME_MAX];
-                _getcwd(path, sizeof(path));
+                if (_getcwd(path, sizeof(path)) == nullptr) {
+                    result = "[]";
+                    return true;
+                }
                 std::string output_path = std::string(path);
                 output_path += "\\userconfig\\" + id + ".png";
                 //GetModuleFileName(NULL, path, len);
-                _signal_map_areas[id] = std::move(samples);
-                if (!error) {
-                    lodepng::save_file(png, output_path.c_str());
+                {
+                    std::lock_guard<std::mutex> lock(_signal_lock);
+                    _signal_map_areas[id] = std::move(samples);
                 }
-                std::string encode_path = "P:\\TexView2\\Pal2PacE.exe \"" + output_path + "\"";
-                system(encode_path.c_str());
+                if (!error && (lodepng_save_file(png.data(), png.size(), output_path.c_str()) == 0)) {
+                    _convert_to_paa(output_path);
+                }
                 result = "";
                 return true;
             }
@@ -587,11 +623,13 @@ namespace acre {
                 const uint32_t y_size = args_.as_uint32();
 
                 result_ = "[]";
-                if (_signal_map_areas.find(id) != _signal_map_areas.end()) {
-                    auto result_set = _signal_map_areas[id];
+                std::lock_guard<std::mutex> lock(_signal_lock);
+                const auto area = _signal_map_areas.find(id);
+                if (area != _signal_map_areas.end()) {
+                    const std::vector<signal_map_result> &result_set = area->second;
                     const uint64_t index = static_cast<uint64_t>(y) * x_size + x;
-                    if (index < result_set.size()) {
-                        auto result = result_set[index];
+                    if ((x < x_size) && (index < result_set.size())) {
+                        const signal_map_result &result = result_set[static_cast<size_t>(index)];
                         std::stringstream ss;
                         ss.precision(16);
                         ss << "[";

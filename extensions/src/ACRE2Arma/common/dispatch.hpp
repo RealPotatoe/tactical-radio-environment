@@ -1,5 +1,6 @@
 #pragma once
 
+#include <exception>
 #include <thread>
 #include <mutex>
 #include <atomic>
@@ -40,7 +41,14 @@ namespace acre {
                 // @TODO: Exceptions
                 return false;
             }
-            return _methods[name_](args_, result_string_, result_code_);
+            try {
+                return _methods[name_](args_, result_string_, result_code_);
+            } catch (const std::exception & e) {
+                LOG(ERROR) << "Exception in [" << name_ << "]: " << e.what();
+            } catch (...) {
+                LOG(ERROR) << "Unknown exception in [" << name_ << "]";
+            }
+            return false;
         }
 
         bool add(const std::string & name_, std::function<bool(arguments &, std::string &, std::int32_t &)> func_) {
@@ -130,7 +138,13 @@ namespace acre {
                     auto job = std::move(_startup.front());
                     _startup.pop();
                     lock.unlock();
-                    job();
+                    try {
+                        job();
+                    } catch (const std::exception & e) {
+                        LOG(ERROR) << "Exception in startup job: " << e.what();
+                    } catch (...) {
+                        LOG(ERROR) << "Unknown exception in startup job";
+                    }
                     continue;
                 }
                 if (!_ready || _messages.empty()) {
