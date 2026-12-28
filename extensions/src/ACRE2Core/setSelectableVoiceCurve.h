@@ -14,22 +14,7 @@ RPC_FUNCTION(setSelectableVoiceCurve) {
     if (CEngine::getInstance()->getSelf()) {
         LOCK(CEngine::getInstance()->getSelf());
         CEngine::getInstance()->getSelf()->setSelectableCurveScale(voiceCurveScale);
-        if (CEngine::getInstance()->getSelf()->getSpeaking()) {
-            CEngine::getInstance()->getExternalServer()->sendMessage(
-                // Same parameters as CEngine::localStartSpeaking, including the background band flag (parameter 6):
-                // without it listeners would stop taking the band apart for the rest of the transmission
-                CTextMessage::formatNewMessage("ext_remoteStartSpeaking",
-                    "%d,%d,%s,%d,%s,%f,%d,",
-                    CEngine::getInstance()->getSelf()->getId(),
-                    CEngine::getInstance()->getSelf()->getCurrentLanguageId(),
-                    CEngine::getInstance()->getSelf()->getNetId().c_str(),
-                    CEngine::getInstance()->getSelf()->getSpeakingType(),
-                    CEngine::getInstance()->getSelf()->getCurrentRadioId().c_str(),
-                    CEngine::getInstance()->getSelf()->getSelectableCurveScale(),
-                    CEngine::getInstance()->getSoundEngine()->getBackgroundBand() ? 1 : 0
-                )
-            );
-        }
+        CEngine::getInstance()->localSpeakingChanged();
         UNLOCK(CEngine::getInstance()->getSelf());
     }
 
