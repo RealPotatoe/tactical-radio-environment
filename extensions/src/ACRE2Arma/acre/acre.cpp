@@ -95,7 +95,7 @@ void __stdcall RVExtension(char *output, int outputSize, const char *function) {
 
     acre::controller::get().call(command, _args, result_string, result_dummy, _threaded);
     if (!result_string.empty()) {
-        sprintf_s(output, outputSize, "%s", result_string.c_str());
+        _snprintf_s(output, outputSize, _TRUNCATE, "%s", result_string.c_str());
     }
     EXTENSION_RETURN();
 }
@@ -113,7 +113,7 @@ int __stdcall RVExtensionArgs(char* output, int outputSize, const char* function
 
     acre::controller::get().call(command, _args, result_string, result_code, true);
     if (!result_string.empty()) {
-        sprintf_s(output, outputSize, "%s", result_string.c_str());
+        _snprintf_s(output, outputSize, _TRUNCATE, "%s", result_string.c_str());
     }
     EXTENSION_RETURN_VALUE(result_code);
 }
