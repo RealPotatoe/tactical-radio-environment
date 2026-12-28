@@ -79,6 +79,9 @@ private:
     // Manpack stays quiet about people who come and go while the player is in the game
     static void setInGame(const bool inGame);
     bool waitForPipes() const;
+    // Others can miss the start: they join, change the channel or connect their game later, or our game did not know
+    // our unit yet. An open microphone may not start again for hours.
+    void repeatSpeaking();
     PushToTalk *pushToTalk(const acre::Speaking speakingType);
     const PushToTalk *heldPushToTalk() const;
     ManpackChannelId ownChannel() const;
@@ -100,6 +103,7 @@ private:
 
     std::mutex m_channelMutex; // the members below
     std::vector<std::string> m_channelDetails; // channel name, channel password, name of the game's server
-    ManpackChannelId m_previousChannel = 0;
+    ManpackChannelId m_previousChannel = 0; // where to go after the game
+    std::string m_previousServer; // and on which server
     std::atomic<bool> m_shouldSwitchChannel{false};
 };

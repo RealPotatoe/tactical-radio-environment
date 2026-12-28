@@ -249,6 +249,27 @@ acre::Result CEngine::localStartSpeaking(const acre::Speaking speakingType, cons
     return acre::Result::ok;
 }
 
+void CEngine::repeatStartSpeaking() {
+    this->getSelf()->lock();
+    if (this->getSelf()->getSpeaking()) {
+        // Same parameters as localStartSpeaking, including the background band flag (parameter 6): without it
+        // listeners would stop taking the band apart for the rest of the transmission
+        this->getExternalServer()->sendMessage(
+            CTextMessage::formatNewMessage("ext_remoteStartSpeaking",
+                "%d,%d,%s,%d,%s,%f,%d,",
+                this->getSelf()->getId(),
+                this->getSelf()->getCurrentLanguageId(),
+                this->getSelf()->getNetId().c_str(),
+                this->getSelf()->getSpeakingType(),
+                this->getSelf()->getCurrentRadioId().c_str(),
+                this->getSelf()->getSelectableCurveScale(),
+                this->getSoundEngine()->getBackgroundBand() ? 1 : 0
+            )
+        );
+    }
+    this->getSelf()->unlock();
+}
+
 void CEngine::recheckRadioBackground() {
     CSoundEngine *const soundEngine = this->getSoundEngine();
     if (soundEngine == nullptr || !soundEngine->getBackgroundBand()) {

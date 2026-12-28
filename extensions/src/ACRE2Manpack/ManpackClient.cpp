@@ -24,6 +24,8 @@ namespace {
     // Below this Opus has no bits for the band above the voice (RadioBackground.h, tre::presence::codecCarriesBackground)
     constexpr int32_t kBackgroundBitrate = 32000;
     constexpr auto kTick = std::chrono::milliseconds(100);
+    // How long somebody who missed the start of our speech has to wait for it
+    constexpr auto kRepeatSpeaking = std::chrono::seconds(1);
 
     bool gameConnected() {
         IServer *const game = CEngine::getInstance()->getGameServer();
@@ -174,8 +176,13 @@ acre::Result CManpackClient::start(const acre::id_t) {
         return acre::Result::error;
     }
     {
+        // After a lost connection, Manpack goes back to the mission's channel by itself, so remember the one before it
+        const std::string serverId = getUniqueId();
         std::lock_guard<std::mutex> lock(m_channelMutex);
-        m_previousChannel = kNoChannel;
+        if (serverId != m_previousServer) {
+            m_previousChannel = kNoChannel;
+            m_previousServer = serverId;
+        }
     }
     m_shouldSwitchChannel = false;
     setState(acre::State::starting);
@@ -228,6 +235,7 @@ void CManpackClient::run() {
 
     std::string published;
     bool inGame = false;
+    auto nextRepeat = std::chrono::steady_clock::now() + kRepeatSpeaking;
     while (getState() == acre::State::running) {
         if (gameConnected() != inGame) {
             inGame = !inGame;
@@ -243,6 +251,10 @@ void CManpackClient::run() {
         // Events report most changes; this catches a key pressed in the very moment the radio let go of the
         // microphone, and a player who was already talking when the game connected
         updateDirectSpeech();
+        if (std::chrono::steady_clock::now() >= nextRepeat) {
+            repeatSpeaking();
+            nextRepeat = std::chrono::steady_clock::now() + kRepeatSpeaking;
+        }
         std::this_thread::sleep_for(kTick);
     }
     if (inGame) {
@@ -392,6 +404,15 @@ void CManpackClient::updateDirectSpeech() {
         engine->localStartSpeaking(acre::Speaking::direct);
     } else if (!talking && speaking) {
         engine->localStopSpeaking();
+    }
+}
+
+void CManpackClient::repeatSpeaking() {
+    // Held until it is sent, so that no repeated start can overtake the stop
+    std::lock_guard<std::recursive_mutex> lock(m_inputMutex);
+    CEngine *const engine = CEngine::getInstance();
+    if (engine->getState() == acre::State::running && gameConnected()) {
+        engine->repeatStartSpeaking();
     }
 }
 

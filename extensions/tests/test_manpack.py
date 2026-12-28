@@ -259,6 +259,39 @@ def direct_speech(a, b, mic, out):
           open_for_radio and kinds == wanted[:4] and not a.state()["sending"], str(kinds))
 
 
+def open_microphone(a, b):
+    """Somebody who always transmits starts to speak once, so whoever was not there yet has to hear of it later."""
+    ident = a.state()["id"]
+    a.end_game()
+    b.end_game()
+    a.run("mode open")
+    a.start_game("0:0")  # still loading: the game has no unit for its player
+    b.start_game("2:1")
+    mark = len(b.got)
+    a.send("getClientID:1:1,")
+    expect(b, f"remoteStartSpeaking:{ident},0,1:1,0,", mark, "open microphone: the other game learns the unit once there is one")
+    b.end_game()
+    time.sleep(.5)
+    mark = len(b.got)
+    b.start_game("2:1")
+    expect(b, f"remoteStartSpeaking:{ident},0,1:1,0,", mark, "open microphone: a game that connects later hears of it")
+    time.sleep(2.5)
+    starts = [m for m in b.got[mark:] if m.startswith("remoteStartSpeaking:")]
+    check("open microphone: the repeats do not reach the game", len(starts) == 1, str(starts))
+    for channel in (4, 1):
+        mark = len(b.got)
+        b.run(f"join {channel}")
+        expect(b, f"remoteStopSpeaking:{ident},", mark, f"open microphone: the listener goes to channel {channel}")
+        mark = len(b.got)
+        a.run(f"join {channel}")
+        expect(b, f"remoteStartSpeaking:{ident},0,1:1,0,", mark, "open microphone: and hears the talker who follows")
+    mark = len(b.got)
+    a.run("mode ptt")
+    expect(b, f"remoteStopSpeaking:{ident},", mark, "open microphone: stop")
+    time.sleep(1.5)
+    check("open microphone: nothing starts again after that", not b.heard("remoteStartSpeaking:", mark), str(b.got[mark:]))
+
+
 def mutes(a, b, mic, out):
     ident = a.state()["id"]
     mark = len(b.got)
@@ -379,7 +412,7 @@ def main():
         (root/"server").mkdir()
         (root/"server"/"manpack-server.toml").write_text(
             f'name = "Test"\nlisten = "{address}"\n[[channel]]\nname = "Lobby"\n[[channel]]\nname = "ACRE Night Ops"\n'
-            'password = "acre"\n[[channel]]\nname = "Hadművelet"\npassword = "jelszó"\n', encoding="utf-8")
+            'password = "acre"\n[[channel]]\nname = "Hadművelet"\npassword = "jelszó"\n[[channel]]\nname = "Range"\n', encoding="utf-8")
         servers = []
 
         def start_server():
@@ -399,6 +432,7 @@ def main():
                     mic = syllables(123)
                     transmissions(a, b, mic, out)
                     direct_speech(a, b, mic, out)
+                    open_microphone(a, b)
                     mutes(a, b, mic, out)
                     background(a, b, mic, out)
                     channels(a, b)

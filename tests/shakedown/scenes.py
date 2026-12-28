@@ -77,6 +77,23 @@ def direct(t):
 
 
 @scene
+def open_microphone(t):
+    """Somebody who always transmits starts to speak only once. Whoever loses that start hears them all the same."""
+    place(t, "p1", 0)
+    place(t, "p2", 2)
+    t.voices["p1"].run("mode open")
+    time.sleep(1)
+    t.heard("open microphone", "p1", "p2", "nothing", -50)
+    # The listener's game connects anew, like that of somebody who comes in later
+    t.game.run("p2", "!'tre_arma' callExtension ['reset', []]; tre_sys_io_pipeCode = '0'; 1")
+    check("open microphone: the game connects again", t.game.wait("p2", "tre_sys_io_pipeCode == '1'", 30))
+    time.sleep(3)
+    t.heard("open microphone: a game that connects later", "p1", "p2", "nothing", -50)
+    t.voices["p1"].run("mode ptt")
+    time.sleep(1)
+
+
+@scene
 def radio(t):
     """The two radios most players have: range, both ways, channels."""
     use(t, "PRC343")

@@ -29,6 +29,9 @@ public:
     acre::Result localStartSpeaking(const acre::Speaking speakingType);
     acre::Result localStartSpeaking(const acre::Speaking speakingType, const std::string radioId);
     acre::Result localStopSpeaking( void );
+    // Tells the others again what localStartSpeaking told them, with what changed since (voice curve, net ID). Whoever
+    // knows already takes nothing but the changes from it. Does nothing while we do not speak.
+    void repeatStartSpeaking();
 
     acre::Result remoteStartSpeaking(const acre::id_t remoteId, const int32_t languageId, const std::string netId, const acre::Speaking speakingType, const std::string radioId, const acre::volume_t curveScale, const bool backgroundBand = false);
     acre::Result remoteStopSpeaking(const acre::id_t remoteId);
