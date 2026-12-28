@@ -6,6 +6,8 @@
 
 ## Fixes
 - Spearhead 1944: tanks other than the command versions have their radios again (M10, M18, Sherman, Panzer III to VI, Nashorn, StuG III, Jagdpanther).
+- Mission music stays off the radio when the mission has removed all music event handlers, or when the track started before TRE did (#171).
+- Ground spike antennas and the antenna mast: the cable is removed for the player who connected it, also when the radio is in a vehicle rack or was lost. The host of a game no longer loses their own cable or infantry phone wire when another player's antenna disconnects (#170).
+- No more "No entry ... CfgModels/default.sections" messages when radios are loaded together with maps or mods that bring an incomplete model config, such as Yulakia (#166).
 - A signal result that arrives after a transmission has ended no longer ends up in the next one.
 - Calls to the extension from scheduled scripts of missions and other mods can no longer lose their answer.
-- The OE-254 transit bag lies on the ground instead of floating above it when it is placed in the editor.
