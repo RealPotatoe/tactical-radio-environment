@@ -7,16 +7,13 @@
 RPC_FUNCTION(setSelectableVoiceCurve) {
     const float32_t voiceCurveScale = vMessage->getParameterAsFloat(0);
     //LOG("VOICE MODEL: %d VOICE CURVE: %f", voiceModel, voiceCurveScale);
-    if (!CEngine::getInstance()->getGameServer()->getConnected()) {
-        return acre::Result::ok;
-    }
-
-    if (CEngine::getInstance()->getSelf()) {
-        LOCK(CEngine::getInstance()->getSelf());
-        CEngine::getInstance()->getSelf()->setSelectableCurveScale(voiceCurveScale);
+    // Kept even when the way back to the game is not open yet: the game sends this as soon as it has connected
+    LOCK(CEngine::getInstance()->getSelf());
+    CEngine::getInstance()->getSelf()->setSelectableCurveScale(voiceCurveScale);
+    if (CEngine::getInstance()->getGameServer()->getConnected()) {
         CEngine::getInstance()->localSpeakingChanged();
-        UNLOCK(CEngine::getInstance()->getSelf());
     }
+    UNLOCK(CEngine::getInstance()->getSelf());
 
     return acre::Result::ok;
 }
