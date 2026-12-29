@@ -6,9 +6,13 @@ PREP_RECOMPILE_START;
 #include "XEH_PREP.hpp"
 PREP_RECOMPILE_END;
 
-// Finished transmissions, oldest first, and the running ones by radio ID
+// Finished transmissions, oldest first, the running ones by talker, and the order in which those are checked
 GVAR(entries) = [];
 GVAR(active) = createHashMap;
+GVAR(queue) = [];
+GVAR(handle) = -1; // only runs while someone transmits
+GVAR(receivers) = [];
+GVAR(receiversTime) = -RECEIVERS_MAX_AGE;
 
 [
     QGVAR(enabled),

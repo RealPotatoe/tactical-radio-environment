@@ -2,8 +2,8 @@
 /*
  * Author: TRE contributors
  * Builds the radio report: versions, settings, the player's radios and the last transmissions with the reason each
- * was heard or not. Holds no player names, player IDs or server details. The lines starting with # are read by
- * tools/compare_reports.py: keep both in step and raise REPORT_FORMAT when they change.
+ * was heard or not. Holds no player names, player IDs, encryption keys or server details. The lines starting with # are
+ * read by tools/compare_reports.py: keep both in step and raise REPORT_FORMAT when they change.
  *
  * Arguments:
  * None
@@ -56,12 +56,12 @@ private _radios = ([] call EFUNC(sys_data,getPlayerRadioList)) apply {
     private _id = _x;
     private _on = ([_id, "getOnOffState"] call EFUNC(sys_data,dataEvent)) == 1;
     private _volume = [_id, "getVolume"] call EFUNC(sys_data,dataEvent);
-    private _tx = [_id, "getCurrentChannelData"] call EFUNC(sys_data,dataEvent);
-    private _rx = [_id] call EFUNC(sys_radio,getReceiveChannelData);
+    private _tx = [[_id, "getCurrentChannelData"] call EFUNC(sys_data,dataEvent), true] call FUNC(readChannel);
+    private _rx = (([_id] call EFUNC(sys_radio,getReceiveChannelData)) apply { [_x, false] call FUNC(readChannel) }) - [[]];
     if (!_on) then { _checks pushBack format ["%1 is switched off.", _id]; };
     if (_volume <= 0) then { _checks pushBack format ["%1 has its volume at zero.", _id]; };
-    private _frequency = HASH_GET(_tx,"frequencyTX");
-    if (!isNil "_frequency" && {_rx isNotEqualTo []} && {_rx findIf { HASH_GET(_x,"frequencyRX") == _frequency } < 0}) then {
+    private _frequency = _tx param [CHANNEL_FREQUENCY, -1];
+    if (_frequency > 0 && {_rx isNotEqualTo []} && {_rx findIf { (_x select CHANNEL_FREQUENCY) == _frequency } < 0}) then {
         _checks pushBack format ["%1 sends and listens on different frequencies. Fine for a repeater, otherwise a typing mistake.", _id];
     };
     format ["%1 | %2 | volume %3%4 | channel %5 | %6 | %7", _id, ["OFF", "on"] select _on, round (_volume * 100), "%",
@@ -83,8 +83,8 @@ private _entries = +GVAR(entries);
 reverse _entries;
 private _problems = createHashMap;
 private _lines = _entries apply {
-    _x params ["_kind", "_time", "_duration", "_txId", "_txText", "_distance", "_rxId", "_rxText", "_codes", "_dbm", "", "_clock"];
-    private _line = format ["#%1 | T%2 | %3 UTC | %4s | %5 | %6", _kind, _time toFixed 1, _clock, _duration toFixed 1, _txId, _txText];
+    _x params ["_kind", "_time", "_duration", "_txId", "_tx", "_distance", "_rxId", "_rx", "_codes", "_dbm", "", "_clock"];
+    private _line = format ["#%1 | T%2 | %3 UTC | %4s | %5 | %6", _kind, _time toFixed 1, _clock, _duration toFixed 1, _txId, [_tx, true] call FUNC(channelText)];
     if (_kind == "SENT") then {
         _line
     } else {
@@ -100,7 +100,12 @@ private _lines = _entries apply {
             _problems set [_code, (_problems getOrDefault [_code, 0]) + 1];
         };
         private _signal = if (_dbm isEqualTo []) then { "-" } else { format ["%1..%2dBm", (_dbm select 0) toFixed 0, (_dbm select 1) toFixed 0] };
-        format ["%1 | %2m | %3 | %4 | %5 | heard %6/%7 | %8 | %9", _line, round _distance, _rxId, _rxText, _signal, _heard, _total, _code, [_code] call FUNC(explain)]
+        private _rxText = [_rx, false] call FUNC(channelText);
+        // Whether the keys match is all that is needed, not the key itself
+        if (_tx param [CHANNEL_ENCRYPTED, false] && {_rx param [CHANNEL_ENCRYPTED, false]}) then {
+            _rxText = _rxText + ([" (different key)", " (same key)"] select ((_tx select [CHANNEL_KEY, 2]) isEqualTo (_rx select [CHANNEL_KEY, 2])));
+        };
+        format ["%1 | about %2m | %3 | %4 | %5 | heard %6/%7 | %8 | %9", _line, _distance, _rxId, _rxText, _signal, _heard, _total, _code, [_code] call FUNC(explain)]
     }
 };
 {

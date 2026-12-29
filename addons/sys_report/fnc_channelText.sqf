@@ -1,42 +1,35 @@
 #include "script_component.hpp"
 /*
  * Author: TRE contributors
- * A radio channel as one piece of text for the radio report.
+ * A radio channel as one piece of text for the radio report. Leaves out the encryption key.
  *
  * Arguments:
- * 0: Channel data <HASH>
+ * 0: Channel from fnc_readChannel <ARRAY>
  * 1: Transmit side (true) or receive side (false) <BOOL>
  *
  * Return Value:
  * Text <STRING>
  *
  * Example:
- * [["ACRE_PRC152_ID_1", "getCurrentChannelData"] call tre_sys_data_fnc_dataEvent, true] call tre_sys_report_fnc_channelText
+ * [_channel, true] call tre_sys_report_fnc_channelText
  *
  * Public: No
  */
 
-params ["_data", "_transmit"];
+params ["_channel", "_transmit"];
 
-if (isNil "_data") exitWith { "no channel" };
+if (_channel isEqualTo []) exitWith { "" };
 
-private _value = {
-    params ["_name", "_default"];
-    private _found = HASH_GET(_data,_name);
-    if (isNil "_found") then { _default } else { _found }
-};
-private _frequency = [["frequencyRX", "frequencyTX"] select _transmit, 0] call _value;
-private _tone = [["CTCSSRx", "CTCSSTx"] select _transmit, 0] call _value;
-private _encrypted = (["encryption", 0] call _value) isEqualTo 1;
-
+private _frequency = _channel select CHANNEL_FREQUENCY;
+private _modulation = _channel select CHANNEL_MODULATION;
 private _parts = [
     ["RX", "TX"] select _transmit,
-    _frequency toFixed 5,
-    ["modulation", "-"] call _value,
-    if (_encrypted) then { format ["encrypted(key %1)", ["TEK", "?"] call _value] } else { "plain" },
-    format ["tone %1", _tone]
+    if (_frequency < 0) then { "?" } else { _frequency toFixed 5 },
+    [_modulation, "-"] select (_modulation == NO_VALUE),
+    ["plain", "encrypted"] select (_channel select CHANNEL_ENCRYPTED),
+    format ["tone %1", (_channel select CHANNEL_TONE) max 0]
 ];
 if (_transmit) then {
-    _parts pushBack format ["%1mW", ["power", 0] call _value];
+    _parts pushBack format ["%1mW", _channel select CHANNEL_POWER];
 };
 _parts joinString " "

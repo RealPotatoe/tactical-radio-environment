@@ -24,8 +24,6 @@ if (!hasInterface) exitWith {};
     [_unit] call FUNC(stopTransmission);
 }] call CBA_fnc_addEventHandler;
 
-[LINKFUNC(sample), SAMPLE_INTERVAL] call CBA_fnc_addPerFrameHandler;
-
 ["TRE", QGVAR(show), [LLSTRING(key), LLSTRING(key_description)], {
     [] call FUNC(showReport);
     true

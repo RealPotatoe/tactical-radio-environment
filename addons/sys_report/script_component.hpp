@@ -17,8 +17,12 @@
 
 // Layout of the report's lines, read by tools/compare_reports.py
 #define REPORT_FORMAT 1
-#define SAMPLE_INTERVAL 0.25
+// Signals are calculated in the background: the first moments of a transmission say nothing
 #define SETTLE_TIME 0.4
+// Each transmission is checked this often, but never more than one of them in a frame
+#define CHECK_INTERVAL 0.5
+// The player's own radios are read once for all transmissions
+#define RECEIVERS_MAX_AGE 1
 #define MAX_ENTRIES 40
 // A stop message that never came must not keep a transmission open for ever
 #define MAX_DURATION 180
@@ -36,3 +40,14 @@
 #define ENTRY_DBM 9
 #define ENTRY_START 10
 #define ENTRY_CLOCK 11
+
+// Channel as plain, checked values (fnc_readChannel)
+#define CHANNEL_MODE 0
+#define CHANNEL_FREQUENCY 1
+#define CHANNEL_MODULATION 2
+#define CHANNEL_ENCRYPTED 3
+#define CHANNEL_KEY 4
+#define CHANNEL_RATE 5
+#define CHANNEL_TONE 6
+#define CHANNEL_POWER 7
+#define NO_VALUE "none"

@@ -19,23 +19,34 @@
 
 params ["_unit", "_radioId"];
 
-if (!GVAR(enabled) || {isNull _unit} || {_radioId == ""}) exitWith {};
+if (!GVAR(enabled) || {isNull _unit} || {_radioId isEqualTo ""}) exitWith {};
 if (_unit != acre_player && {side group _unit != side group acre_player}) exitWith {};
 
 [_unit] call FUNC(stopTransmission);
 
+// The ID comes from another player's game and ends up in the report and the RPT file
+if (!(_radioId isEqualType "") || {count _radioId > 64} || {!(_radioId regexMatch "[A-Za-z0-9_]+")}) then {
+    _radioId = "invalid_radio_id";
+};
+
 private _clock = systemTimeUTC select [3, 3] apply {[_x, 2] call CBA_fnc_formatNumber};
-GVAR(active) set [netId _unit + str _unit, [_unit, [
+private _key = netId _unit + str _unit;
+GVAR(active) set [_key, [_unit, [
     ["FROM", "SENT"] select (_unit == acre_player),
     [time, serverTime] select isMultiplayer,
     0,
     _radioId,
+    [],
+    round ((_unit distance acre_player) / 100) * 100, // the exact distance would help to find someone
     "",
-    _unit distance acre_player,
-    "",
-    "",
+    [],
     createHashMap,
     [],
     diag_tickTime,
     _clock joinString ":"
-]]];
+], diag_tickTime + SETTLE_TIME]];
+GVAR(queue) pushBack _key;
+
+if (GVAR(handle) < 0) then {
+    GVAR(handle) = [LINKFUNC(update), 0] call CBA_fnc_addPerFrameHandler;
+};

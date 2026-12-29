@@ -20,6 +20,6 @@ The report is written to the [RPT file](https://community.bistudio.com/wiki/Cras
 - the settings that change radio signals and sound
 - your map grid, height and vehicle
 - your radios with their frequencies, tone, encryption and volume
-- the last 40 transmissions of your own side, with distance, signal and result
+- the last 40 transmissions of your own side, with distance (to the nearest 100 m), signal and result
 
-It holds **no player names, player IDs or server details**, and never shows transmissions of other sides. Your position and frequencies are in it, so do not post it in public during a mission. Servers can turn the report off with the **Radio report** setting.
+It holds **no player names, player IDs, encryption keys or server details**, and never shows transmissions of other sides. Your position and frequencies are in it, so do not post it in public during a mission. Servers can turn the report off with the **Radio report** setting.
