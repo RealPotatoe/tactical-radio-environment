@@ -471,4 +471,3 @@ _logic setVariable ["DefaultRadio", "ACRE_PRC117F"];
 ["#137 basicMissionSetup runs with a full inventory", [{[_this, [], true] call AcreModules_fnc_basicMissionSetup}, _logic] call TT_run, true] call TT_check;
 sleep 2;
 (format ["INFO #126 hashes: %1 in use, %2 in the pool", count ACRE_FAST_HASH_CREATED_HASHES + count ACRE_FAST_HASH_CREATED_HASHES_NEW, count ACRE_FAST_HASH_POOL]) call TT_log;
-"client done" call TT_log;
