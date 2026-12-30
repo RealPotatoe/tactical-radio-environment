@@ -349,6 +349,21 @@ sleep 1.2;
 ["background: still paused while the map closes", tre_sys_core_radioBackgroundState param [3, ""], "map"] call TT_check;
 ["background: on again after it", [{(tre_sys_core_radioBackgroundState param [1, false])}, 5] call TT_wait, true] call TT_check;
 
+// ---- Battlefield sound: paused while music plays, also when the mission removed all music event handlers
+removeAllMusicEventHandlers "MusicStart";
+removeAllMusicEventHandlers "MusicStop";
+private _track = configName (("getNumber (_x >> 'duration') > 60" configClasses (configFile >> "CfgMusic")) select 0);
+private _duration = getNumber (configFile >> "CfgMusic" >> _track >> "duration");
+0 fadeMusic 1;
+playMusic _track;
+["background: paused while music plays", [{(tre_sys_core_radioBackgroundState param [3, ""]) == "music"}, 3] call TT_wait, true] call TT_check;
+// Near its end only now: Arma drops a start position that late while the track is not loaded yet
+playMusic [_track, _duration - 4];
+sleep 1;
+["background: still paused near the end of the track", tre_sys_core_radioBackgroundState param [3, ""], "music"] call TT_check;
+["background: on again when the track ends", [{(tre_sys_core_radioBackgroundState param [1, false])}, 12] call TT_wait, true] call TT_check;
+playMusic "";
+
 // ---- The voice connection is lost while the radio key is held and somebody else talks
 // In TeamSpeak the player's own stop also comes back and frees the radio. The stand-in for TeamSpeak does not send it,
 // so the test frees the radio itself after a normal transmission.
