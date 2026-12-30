@@ -208,6 +208,55 @@ TT_hear = {
 ["#78 PRC-343 at -103 dBm: opens", [{_this call TT_hear}, [_prr, -103]] call TT_run, 1] call TT_check;
 [{[_this] call tre_sys_radio_fnc_resetReception}, _prr] call TT_run;
 
+// ---- Ground spike antenna: message and cable go back to the player who connected it, whoever has the radio
+TT_gsaRadio = ["ACRE_PRC152"] call TT_give;
+TT_gsaVehicle = createVehicle ["B_MRAP_01_F", player getPos [6, 60], [], 0, "NONE"];
+TT_gsa = "vhf30108spike" createVehicle (player getPos [2, 0]);
+TT_gsaPlayer = player;
+{publicVariable _x} forEach ["TT_gsaRadio", "TT_gsaVehicle", "TT_gsa", "TT_gsaPlayer", "TT_other"];
+TT_gsaEvents = [];
+private _noteHandler = ["tre_sys_gsa_notifyPlayer", {TT_gsaEvents pushBack (_this select 0)}] call CBA_fnc_addEventHandler;
+private _ropeHandler = ["tre_sys_core_handleConnectorRopeEvent", {TT_gsaEvents pushBack (_this select 0)}] call CBA_fnc_addEventHandler;
+private _disconnected = localize "STR_TRE_sys_gsa_disconnected";
+// Runs on the server, right after telling it who has the radio (the radio tracker corrects that again)
+TT_onServer = {
+    params ["_owner", "_code"];
+    TT_gsaEvents = [];
+    [[_owner, _code], {
+        params ["_owner", "_code"];
+        tre_sys_server_masterIdTable setVariable [TT_gsaRadio, if (_owner isEqualTo []) then {nil} else {_owner}]; // []: nobody has it
+        call _code;
+    }] remoteExecCall ["call", 2];
+};
+// Every case starts without a cable, also if the one before failed
+TT_dropCable = { [{[false] call tre_sys_core_fnc_handleConnectorRope; true}] call TT_run };
+TT_gsaConnect = {
+    [[TT_gsaPlayer, TT_gsaPlayer], {[TT_gsa, TT_gsaRadio, TT_gsaPlayer] call tre_sys_gsa_fnc_connectServer}] call TT_onServer;
+    [{!isNull tre_sys_core_connectorRope && {(TT_gsa getVariable ["tre_sys_gsa_connectedRadio", ""]) != ""}}, 5] call TT_wait
+};
+["antenna connects with a cable", call TT_gsaConnect, true] call TT_check;
+[[TT_gsaVehicle, TT_gsaVehicle], {[TT_gsa, TT_gsaPlayer] call tre_sys_gsa_fnc_disconnectServer}] call TT_onServer;
+sleep 1;
+["antenna of a radio in an empty vehicle's rack: message and cable", TT_gsaEvents, [_disconnected, false]] call TT_check;
+["and the cable is gone", isNull tre_sys_core_connectorRope, true] call TT_check;
+
+call TT_dropCable;
+call TT_gsaConnect;
+[[], {[[TT_gsa, TT_gsaRadio, 100, TT_gsaPlayer]] call tre_sys_gsa_fnc_externalAntennaPFH}] call TT_onServer;
+sleep 1;
+["antenna of a lost radio: message and cable", TT_gsaEvents, [_disconnected, false]] call TT_check;
+
+call TT_dropCable;
+call TT_gsaConnect;
+[[TT_gsaPlayer, TT_gsaPlayer], {[TT_gsa, TT_other] call tre_sys_gsa_fnc_disconnectServer}] call TT_onServer;
+sleep 1;
+["antenna disconnected by somebody else: they keep their own cable", {_x isEqualTo false} count TT_gsaEvents, 1] call TT_check;
+["and both get a message", {_x isEqualType ""} count TT_gsaEvents, 2] call TT_check;
+["tre_sys_gsa_notifyPlayer", _noteHandler] call CBA_fnc_removeEventHandler;
+["tre_sys_core_handleConnectorRopeEvent", _ropeHandler] call CBA_fnc_removeEventHandler;
+deleteVehicle TT_gsa;
+deleteVehicle TT_gsaVehicle;
+
 // ---- Remember radio channels and push-to-talk order
 TT_models = ["ACRE_PRC152", "ACRE_PRC152", "ACRE_PRC148", "ACRE_PRC343", "ACRE_PRC117F", "ACRE_BF888S", "ACRE_SEM52SL", "ACRE_PRC77", "ACRE_PRC163"];
 TT_dropRadios = {
