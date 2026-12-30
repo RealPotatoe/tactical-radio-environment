@@ -4,6 +4,7 @@
 #include "TsFunctions.h"
 #include <thread>
 #include <mutex>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -33,7 +34,8 @@ public:
     acre::Result enableMicrophone(const bool status_);
 
     void releaseGameInput() override;
-    void forgetClient(anyID id);
+    // TeamSpeak's answer to a request made with a return code. False if the request was not one of ours.
+    bool onServerReply(const std::string &returnCode_, const unsigned int error_);
 
     /*!
     * \brief Handles local player starting speaking.
@@ -116,7 +118,13 @@ protected:
     bool m_mutedInput = false;
     uint64 m_mutedInputTab = 0; // server tab m_mutedInput belongs to
     std::mutex m_muteMutex;
-    std::set<anyID> m_gameMutes;
+    static std::string uniqueIdOf(const uint64 tab_, const anyID id_);
+    // Unique IDs of the clients muted for the game. Not client IDs: TeamSpeak keeps a mute when either side reconnects,
+    // and the client then has another ID.
+    std::set<std::string> m_gameMutes;
+    // Return code -> unique IDs we asked to unmute. Back into m_gameMutes if the server refuses.
+    std::map<std::string, std::vector<std::string>> m_pendingUnmutes;
+    acre::Result requestUnmute(const uint64 tab_, std::vector<anyID> clients_, const std::vector<std::string> &uniqueIds_);
     std::thread m_versionThreadHandle;
     char *m_vadLevel;
 

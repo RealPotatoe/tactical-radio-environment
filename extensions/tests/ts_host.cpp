@@ -13,6 +13,9 @@
 //   command-from <plugin> <text> a plugin command from the peer's plugin with that name
 //   leave / timeout / kick / ban <client>   that client is gone from the server
 //   move <client> <channel>      that client (or our own) goes from channel 7 to another channel
+//   refuse-unmutes <0|1>         the server answers unmute requests with an error, as when a client floods it
+//   player-mute <client>         the player mutes that client by hand
+//   rejoin-client <old> <new>    that client leaves and comes back with another ID; its mute stays, as in TeamSpeak
 //   transmit / receive / drain   file-backed audio for test_duplex.py
 // With --duplex or --second after the channel metadata, report outgoing plugin
 // commands as "relay ...". --second also swaps the local and peer IDs.
@@ -32,7 +35,11 @@
 #include <cstring>
 #include <cstdlib>
 #include <cstdint>
+#include <map>
+#include <mutex>
+#include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "teamspeak/public_definitions.h"
@@ -91,14 +98,65 @@ static unsigned int fakeSetInt(uint64 tab, size_t flag, int value) {
     return 0;
 }
 static unsigned int fakeFlush(uint64, const char *) { return 0; }
+// Mutes belong to the unique ID and outlive a reconnect. Client 3 was muted by hand before joining.
+static std::mutex g_muteLock;
+static std::map<anyID, std::string> g_uniqueIds;
+static std::set<std::string> g_mutes{"uid-3"};
+static std::atomic<bool> g_refuseUnmutes{false};
+static std::set<anyID> g_gone; // clients that left
+static std::string uniqueIdOf(const anyID id) { // with g_muteLock held
+    const auto it = g_uniqueIds.find(id);
+    return it != g_uniqueIds.end() ? it->second : "uid-" + std::to_string(id);
+}
+typedef int (*serverError_t)(uint64, const char *, unsigned int, const char *, const char *);
+static serverError_t g_serverError = nullptr;
+static void fakeCreateReturnCode(const char *, char *code, size_t maxLen) {
+    static std::atomic<int> next{0};
+    snprintf(code, maxLen, "tre-%d", ++next);
+}
+static void answer(const uint64 tab, const char *returnCode, const unsigned int error) {
+    if (returnCode == nullptr || g_serverError == nullptr) return;
+    std::thread([tab, code = std::string(returnCode), error]() {
+        Sleep(30);
+        g_serverError(tab, "", error, code.c_str(), "");
+    }).detach();
+}
 static unsigned int fakeMute(uint64 tab, const anyID *ids, const char *) {
-    for (; *ids; ++ids) printf("mute %llu %u\n", tab, static_cast<unsigned>(*ids));
-    fflush(stdout);
+    if (serverLost) return ERROR_not_connected;
+    {
+        std::lock_guard<std::mutex> lock(g_muteLock);
+        for (; *ids; ++ids) {
+            g_mutes.insert(uniqueIdOf(*ids));
+            printf("mute %llu %u\n", tab, static_cast<unsigned>(*ids));
+        }
+        fflush(stdout);
+    }
     return 0;
 }
-static unsigned int fakeUnmute(uint64 tab, const anyID *ids, const char *) {
-    for (; *ids; ++ids) printf("unmute %llu %u\n", tab, static_cast<unsigned>(*ids));
-    fflush(stdout);
+static unsigned int fakeUnmute(uint64 tab, const anyID *ids, const char *returnCode) {
+    if (serverLost) return ERROR_not_connected;
+    const bool refuse = g_refuseUnmutes;
+    {
+        std::lock_guard<std::mutex> lock(g_muteLock);
+        for (; *ids; ++ids) {
+            if (!refuse) g_mutes.erase(uniqueIdOf(*ids));
+            printf("%s %llu %u\n", refuse ? "refused" : "unmute", tab, static_cast<unsigned>(*ids));
+        }
+        fflush(stdout);
+    }
+    answer(tab, returnCode, refuse ? ERROR_client_is_flooding : ERROR_ok);
+    return 0;
+}
+static unsigned int fakeGetClientList(uint64, anyID **result) {
+    if (serverLost) return ERROR_not_connected;
+    std::lock_guard<std::mutex> lock(g_muteLock);
+    std::set<anyID> online{g_ownId, g_listenerId, 3};
+    for (const auto &client : g_uniqueIds) online.insert(client.first);
+    for (const anyID id : g_gone) online.erase(id);
+    anyID *list = static_cast<anyID *>(calloc(online.size() + 1, sizeof(anyID)));
+    size_t count = 0;
+    for (const anyID id : online) list[count++] = id;
+    *result = list;
     return 0;
 }
 static unsigned int fakeGetChannelOfClient(uint64, anyID, uint64 *result) { *result = kChannel; return 0; }
@@ -128,6 +186,11 @@ static unsigned int fakeGetChannelClientList(uint64, uint64 channel, anyID **res
     return 0;
 }
 static unsigned int fakeGetClientVariableAsString(uint64, anyID client, size_t flag, char **result) {
+    if (flag == CLIENT_UNIQUE_IDENTIFIER) {
+        std::lock_guard<std::mutex> lock(g_muteLock);
+        *result = copyString(uniqueIdOf(client));
+        return 0;
+    }
     if (flag != CLIENT_META_DATA) {
         return 1;
     }
@@ -140,7 +203,8 @@ static unsigned int fakeGetClientVariableAsString(uint64, anyID client, size_t f
 }
 // Volume modifier of a client (playback hook): 0 dB
 static unsigned int fakeGetClientVariableAsInt(uint64, anyID id, size_t flag, int *result) {
-    *result = flag == CLIENT_IS_MUTED && id == 3; // manually muted before joining
+    std::lock_guard<std::mutex> lock(g_muteLock);
+    *result = flag == CLIENT_IS_MUTED && g_mutes.count(uniqueIdOf(id)) != 0;
     return 0;
 }
 
@@ -232,6 +296,20 @@ static void runCommands(HMODULE plugin, const int seconds) {
             serverLost = text == "lose-server";
             auto connect = (connectStatus_t) GetProcAddress(plugin, "ts3plugin_onConnectStatusChangeEvent");
             connect(1, serverLost ? STATUS_DISCONNECTED : STATUS_CONNECTION_ESTABLISHED, 0);
+        } else if (sscanf_s(text.c_str(), "refuse-unmutes %d", &number) == 1) {
+            g_refuseUnmutes = number != 0;
+        } else if (sscanf_s(text.c_str(), "player-mute %d", &number) == 1) {
+            std::lock_guard<std::mutex> lock(g_muteLock);
+            g_mutes.insert(uniqueIdOf(static_cast<anyID>(number)));
+        } else if (sscanf_s(text.c_str(), "rejoin-client %d %d", &number, &channel) == 2) {
+            {
+                std::lock_guard<std::mutex> lock(g_muteLock);
+                g_uniqueIds[static_cast<anyID>(channel)] = uniqueIdOf(static_cast<anyID>(number));
+                g_gone.insert(static_cast<anyID>(number));
+            }
+            auto moved = (move_t) GetProcAddress(plugin, "ts3plugin_onClientMoveEvent");
+            moved(1, static_cast<anyID>(number), kChannel, 0, LEAVE_VISIBILITY, "");
+            moved(1, static_cast<anyID>(channel), 0, kChannel, ENTER_VISIBILITY, "");
         } else if (text == "manual-mute") {
             inputMute = MUTEINPUT_MUTED;
         } else if (text == "manual-unmute") {
@@ -443,6 +521,8 @@ int main(int argc, char **argv) {
             funcs.flushClientSelfUpdates = &fakeFlush;
             funcs.requestMuteClients = &fakeMute;
             funcs.requestUnmuteClients = &fakeUnmute;
+            funcs.getClientList = &fakeGetClientList;
+            funcs.createReturnCode = &fakeCreateReturnCode;
             funcs.getChannelList = &fakeGetChannelList;
             funcs.requestClientMove = &fakeRequestClientMove;
         }
@@ -487,6 +567,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     setFunctionPointers(funcs);
+    g_serverError = (serverError_t) GetProcAddress(plugin, "ts3plugin_onServerErrorEvent");
     if (registerPluginID) {
         registerPluginID("acre2_test");
     }

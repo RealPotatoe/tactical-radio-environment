@@ -24,6 +24,7 @@
 #define DEFAULT_TS3_CHANNEL "ACRE"
 
 extern TS3Functions ts3Functions;
+extern char *pluginID;
 
 //TS3Functions CTS3Client::ts3Functions;
 
@@ -34,12 +35,45 @@ acre::Result CTS3Client::initialize(void) {
     return acre::Result::ok;
 }
 
+std::string CTS3Client::uniqueIdOf(const uint64 tab_, const anyID id_) {
+    char *text = nullptr;
+    if (ts3Functions.getClientVariableAsString(tab_, id_, CLIENT_UNIQUE_IDENTIFIER, &text) != ERROR_ok || text == nullptr)
+        return std::string();
+    const std::string unique_id = text;
+    ts3Functions.freeMemory(text);
+    return unique_id;
+}
+
+acre::Result CTS3Client::requestUnmute(const uint64 tab_, std::vector<anyID> clients_, const std::vector<std::string> &uniqueIds_) {
+    char code[128] = {};
+    if (pluginID != nullptr) ts3Functions.createReturnCode(pluginID, code, sizeof(code));
+    clients_.push_back(0);
+    if (ts3Functions.requestUnmuteClients(tab_, clients_.data(), code[0] ? code : nullptr) != ERROR_ok)
+        return acre::Result::error;
+    // Forgotten right away: a mute the player sets from now on is theirs
+    for (const std::string &unique_id : uniqueIds_) m_gameMutes.erase(unique_id);
+    if (code[0]) m_pendingUnmutes[code] = uniqueIds_;
+    return acre::Result::ok;
+}
+
+bool CTS3Client::onServerReply(const std::string &returnCode_, const unsigned int error_) {
+    std::lock_guard<std::mutex> lock(m_muteMutex);
+    const auto request = m_pendingUnmutes.find(returnCode_);
+    if (request == m_pendingUnmutes.end()) return false;
+    // Refused: still muted for the game, so its next list tries again
+    if (error_ != ERROR_ok) m_gameMutes.insert(request->second.begin(), request->second.end());
+    m_pendingUnmutes.erase(request);
+    return true;
+}
+
 acre::Result CTS3Client::setMuted(const acre::id_t id_, const bool muted_) {
     std::lock_guard<std::mutex> lock(m_muteMutex);
     const anyID id = static_cast<anyID>(id_);
     if (!id || id != id_) return acre::Result::error;
     const anyID clients[] = {id, 0};
     const uint64 tab = treServer();
+    const std::string unique_id = uniqueIdOf(tab, id);
+    if (unique_id.empty()) return acre::Result::error;
     if (muted_) {
         if (!CEngine::getInstance()->getGameServer()->getConnected()) return acre::Result::error;
         int alreadyMuted = 0;
@@ -48,10 +82,9 @@ acre::Result CTS3Client::setMuted(const acre::id_t id_, const bool muted_) {
         // Never take ownership of an existing TeamSpeak mute.
         if (alreadyMuted) return acre::Result::ok;
         if (ts3Functions.requestMuteClients(tab, clients, nullptr) != ERROR_ok) return acre::Result::error;
-        m_gameMutes.insert(id);
-    } else if (m_gameMutes.count(id)) {
-        if (ts3Functions.requestUnmuteClients(tab, clients, nullptr) != ERROR_ok) return acre::Result::error;
-        m_gameMutes.erase(id);
+        m_gameMutes.insert(unique_id);
+    } else if (m_gameMutes.count(unique_id)) {
+        return requestUnmute(tab, {id}, {unique_id});
     }
     return acre::Result::ok;
 }
@@ -65,7 +98,7 @@ acre::Result CTS3Client::setMuted(std::list<acre::id_t> idList_, bool muted_) {
 
 acre::Result CTS3Client::getMuted(acre::id_t id_) {
     std::lock_guard<std::mutex> lock(m_muteMutex);
-    return m_gameMutes.count(static_cast<anyID>(id_)) ? acre::Result::ok : acre::Result::error;
+    return m_gameMutes.count(uniqueIdOf(treServer(), static_cast<anyID>(id_))) ? acre::Result::ok : acre::Result::error;
 }
 
 acre::Result CTS3Client::stop() {
@@ -101,8 +134,10 @@ acre::Result CTS3Client::start(const acre::id_t id_) {
         enableMicrophone(true);
     }
     {
+        // New connection: the answers to earlier requests will not come any more
         std::lock_guard<std::mutex> lock(m_muteMutex);
-        m_gameMutes.clear();
+        for (const auto &request : m_pendingUnmutes) m_gameMutes.insert(request.second.begin(), request.second.end());
+        m_pendingUnmutes.clear();
     }
     CEngine::getInstance()->start(id_);
     this->setState(acre::State::running);
@@ -566,21 +601,25 @@ acre::Result CTS3Client::microphoneOpen(bool status_) {
     return acre::Result::ok;
 }
 
-void CTS3Client::forgetClient(anyID id) {
-    // TeamSpeak may reuse this numeric ID for a different client.
-    std::lock_guard<std::mutex> lock(m_muteMutex);
-    m_gameMutes.erase(id);
-}
-
 acre::Result CTS3Client::unMuteAll( void ) {
     std::lock_guard<std::mutex> lock(m_muteMutex);
     if (m_gameMutes.empty()) return acre::Result::ok;
-    std::vector<anyID> clients(m_gameMutes.begin(), m_gameMutes.end());
-    clients.push_back(0);
-    if (ts3Functions.requestUnmuteClients(treServer(), clients.data(), nullptr) != ERROR_ok)
-        return acre::Result::error;
-    m_gameMutes.clear();
-    return acre::Result::ok;
+    const uint64 tab = treServer();
+    anyID *online = nullptr;
+    if (ts3Functions.getClientList(tab, &online) != ERROR_ok || online == nullptr) return acre::Result::error;
+    std::vector<anyID> clients;
+    std::vector<std::string> unique_ids;
+    for (const anyID *client = online; *client != 0; ++client) {
+        const std::string unique_id = uniqueIdOf(tab, *client);
+        if (m_gameMutes.count(unique_id)) {
+            clients.push_back(*client);
+            unique_ids.push_back(unique_id);
+        }
+    }
+    ts3Functions.freeMemory(online);
+    if (clients.empty()) return acre::Result::ok;
+    // Whoever is offline stays on the list, still muted when they come back
+    return requestUnmute(tab, clients, unique_ids);
 }
 
 acre::Result CTS3Client::moveToServerTS3Channel() {
