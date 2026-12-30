@@ -108,6 +108,8 @@ def check_stuck_mutes(client, expect):
     time.sleep(.3)
     host("refuse-unmutes 0")
     client.send("setMuted:2,0,")
+    # TeamSpeak already shows 2 as unmuted and would ignore the unmute alone
+    expect("mute 1 2")
     expect("unmute 1 2")
     # The talker reconnects while muted and gets another ID
     client.send("setMuted:2,1,")

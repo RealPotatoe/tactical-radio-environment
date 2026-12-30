@@ -4,6 +4,7 @@
 #include "TsFunctions.h"
 #include <thread>
 #include <mutex>
+#include <chrono>
 #include <map>
 #include <set>
 #include <string>
@@ -122,9 +123,16 @@ protected:
     // Unique IDs of the clients muted for the game. Not client IDs: TeamSpeak keeps a mute when either side reconnects,
     // and the client then has another ID.
     std::set<std::string> m_gameMutes;
-    // Return code -> unique IDs we asked to unmute. Back into m_gameMutes if the server refuses.
+    // Unmutes the server refused: TeamSpeak shows these clients as unmuted, but still does not let us hear them
+    std::set<std::string> m_refusedUnmutes;
+    // Return code -> unique IDs we asked to unmute, until the server answers
     std::map<std::string, std::vector<std::string>> m_pendingUnmutes;
-    acre::Result requestUnmute(const uint64 tab_, std::vector<anyID> clients_, const std::vector<std::string> &uniqueIds_);
+    // Unique ID -> when we asked to unmute it. Only those of the last second before the connection ends count (see start).
+    std::map<std::string, std::chrono::steady_clock::time_point> m_recentUnmutes;
+    // These need m_muteMutex
+    void forgetOldUnmutes();
+    bool isGameMute(const std::string &uniqueId_) const { return m_gameMutes.count(uniqueId_) != 0 || m_refusedUnmutes.count(uniqueId_) != 0; }
+    acre::Result requestUnmute(const uint64 tab_, const std::vector<anyID> &clients_);
     std::thread m_versionThreadHandle;
     char *m_vadLevel;
 
