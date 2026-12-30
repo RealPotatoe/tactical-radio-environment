@@ -398,6 +398,42 @@ sleep 2;
 [{ACRE_BROADCASTING_RADIOID = ""; true}] call TT_run;
 call TT_dropRadios;
 
+// ---- A saved loadout with an old radio ID, applied while the server hands out that same ID
+removeBackpack player;
+player addBackpack "B_Carryall_mcamo";
+sleep 1.5;
+TT_staleId = nil;
+[[], {
+    private _index = (tre_sys_server_radioIdMap select 0) find "acre_prc152";
+    private _taken = if (_index == -1) then {[]} else {(tre_sys_server_radioIdMap select 1) select _index};
+    private _free = 1;
+    while {_free in _taken} do {_free = _free + 1};
+    TT_staleId = format ["acre_prc152_id_%1", _free];
+    publicVariable "TT_staleId";
+}] remoteExec ["call", 2];
+[{!isNil "TT_staleId"}, 5] call TT_wait;
+[{
+    tre_sys_core_arsenalOpen = true; // holds the radio monitor until the answer is here
+    tre_sys_data_radioData setVariable [TT_staleId, nil];
+    (backpackContainer player) addItemCargoGlobal [TT_staleId, 1];
+    ["acre_getRadioId", [player, "ACRE_PRC152", "tre_sys_radio_returnRadioId"]] call CBA_fnc_serverEvent;
+}] call TT_run;
+["stale ID: the server hands out the ID of the loadout", [{!isNil {tre_sys_data_radioData getVariable TT_staleId}}, 5] call TT_wait, true] call TT_check;
+tre_sys_core_arsenalOpen = false;
+sleep 4;
+private _staleRadios = ["ACRE_PRC152"] call TT_idsOf;
+["stale ID: the player has one PRC-152", count _staleRadios, 1] call TT_check;
+TT_staleRadio = _staleRadios param [0, ""];
+["stale ID: it is switched on", [{[TT_staleRadio, "getOnOffState"] call tre_sys_data_fnc_dataEvent}] call TT_run, 1] call TT_check;
+["stale ID: it can be shared", [{[TT_staleRadio] call tre_sys_external_fnc_isRadioShared}] call TT_run, false] call TT_check;
+[{[TT_staleRadio] call tre_api_fnc_setCurrentRadio}] call TT_run;
+[{[-1] call tre_sys_core_fnc_handleMultiPttKeyPress}] call TT_run;
+["stale ID: it transmits", call TT_transmits, true] call TT_check;
+[{[-1] call tre_sys_core_fnc_handleMultiPttKeyPressUp}] call TT_run;
+[{!ACRE_LOCAL_SPEAKING && {!tre_sys_core_pttKeyDown}}, 5] call TT_wait;
+[{ACRE_BROADCASTING_RADIOID = ""; true}] call TT_run;
+call TT_dropRadios;
+
 // ---- Vehicle racks: the server asked for them before anybody was connected
 ["#137 racks are ready after the first player joined", [{[TT_vehicle] call tre_api_fnc_areVehicleRacksInitialized && {([TT_vehicle] call tre_api_fnc_getVehicleRacks) isNotEqualTo []}}, 20] call TT_wait, true] call TT_check;
 [{(([TT_vehicle] call tre_api_fnc_getVehicleRacks) findIf {([_x] call tre_api_fnc_getMountedRackRadio) != ""}) != -1}, 20] call TT_wait;
@@ -450,4 +486,3 @@ _logic setVariable ["DefaultRadio", "ACRE_PRC117F"];
 ["#137 basicMissionSetup runs with a full inventory", [{[_this, [], true] call AcreModules_fnc_basicMissionSetup}, _logic] call TT_run, true] call TT_check;
 sleep 2;
 (format ["INFO #126 hashes: %1 in use, %2 in the pool", count ACRE_FAST_HASH_CREATED_HASHES + count ACRE_FAST_HASH_CREATED_HASHES_NEW, count ACRE_FAST_HASH_POOL]) call TT_log;
-"client done" call TT_log;
