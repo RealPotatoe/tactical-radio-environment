@@ -52,21 +52,34 @@ if ([QEGVAR(sys_core,lowered), false] call _setting) then {
 };
 
 // Radios
-private _radios = ([] call EFUNC(sys_data,getPlayerRadioList)) apply {
-    private _id = _x;
-    private _on = ([_id, "getOnOffState"] call EFUNC(sys_data,dataEvent)) == 1;
-    private _volume = [_id, "getVolume"] call EFUNC(sys_data,dataEvent);
-    private _tx = [[_id, "getCurrentChannelData"] call EFUNC(sys_data,dataEvent), true] call FUNC(readChannel);
-    private _rx = (([_id] call EFUNC(sys_radio,getReceiveChannelData)) apply { [_x, false] call FUNC(readChannel) }) - [[]];
-    if (!_on) then { _checks pushBack format ["%1 is switched off.", _id]; };
-    if (_volume <= 0) then { _checks pushBack format ["%1 has its volume at zero.", _id]; };
-    private _frequency = _tx param [CHANNEL_FREQUENCY, -1];
-    if (_frequency > 0 && {_rx isNotEqualTo []} && {_rx findIf { (_x select CHANNEL_FREQUENCY) == _frequency } < 0}) then {
-        _checks pushBack format ["%1 sends and listens on different frequencies. Fine for a repeater, otherwise a typing mistake.", _id];
+private _radios = [] call EFUNC(sys_data,getPlayerRadioList);
+// A radio without data (its ID was handed out, but it was never set up) answers nothing and is missing in that list
+{
+    if (_x call EFUNC(sys_radio,isUniqueRadio) && {isNil {[_x, "getOnOffState"] call EFUNC(sys_data,dataEvent)}}) then {
+        _radios pushBackUnique _x;
     };
-    format ["%1 | %2 | volume %3%4 | channel %5 | %6 | %7", _id, ["OFF", "on"] select _on, round (_volume * 100), "%",
-        [_id] call EFUNC(api,getRadioChannel), [_tx, true] call FUNC(channelText),
-        (_rx apply { [_x, false] call FUNC(channelText) }) joinString " + "]
+} forEach ([acre_player] call EFUNC(sys_core,getGear));
+_radios = _radios apply {
+    private _id = _x;
+    private _state = [_id, "getOnOffState"] call EFUNC(sys_data,dataEvent);
+    if (isNil "_state") then {
+        _checks pushBack format ["%1 was never set up and cannot work. This looks like a TRE bug. Drop it and take a new one.", _id];
+        format ["%1 | NOT SET UP", _id]
+    } else {
+        private _on = _state == 1;
+        private _volume = [_id, "getVolume"] call EFUNC(sys_data,dataEvent);
+        private _tx = [[_id, "getCurrentChannelData"] call EFUNC(sys_data,dataEvent), true] call FUNC(readChannel);
+        private _rx = (([_id] call EFUNC(sys_radio,getReceiveChannelData)) apply { [_x, false] call FUNC(readChannel) }) - [[]];
+        if (!_on) then { _checks pushBack format ["%1 is switched off.", _id]; };
+        if (_volume <= 0) then { _checks pushBack format ["%1 has its volume at zero.", _id]; };
+        private _frequency = _tx param [CHANNEL_FREQUENCY, -1];
+        if (_frequency > 0 && {_rx isNotEqualTo []} && {_rx findIf { (_x select CHANNEL_FREQUENCY) == _frequency } < 0}) then {
+            _checks pushBack format ["%1 sends and listens on different frequencies. Fine for a repeater, otherwise a typing mistake.", _id];
+        };
+        format ["%1 | %2 | volume %3%4 | channel %5 | %6 | %7", _id, ["OFF", "on"] select _on, round (_volume * 100), "%",
+            [_id] call EFUNC(api,getRadioChannel), [_tx, true] call FUNC(channelText),
+            (_rx apply { [_x, false] call FUNC(channelText) }) joinString " + "]
+    }
 };
 if (_radios isEqualTo []) then {
     _checks pushBack "You carry no radio.";
