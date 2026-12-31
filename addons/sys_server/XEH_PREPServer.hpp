@@ -14,4 +14,4 @@ PREP(sendIntentToGarbageCollect);
 PREP(removeGCQueue);
 PREP(handlePlayerDisconnected);
 PREP(invalidGarbageCollect);
-PREP(getSearchObjects);
+PREP(getCarriedRadios);
