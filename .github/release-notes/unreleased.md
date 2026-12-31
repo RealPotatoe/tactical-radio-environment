@@ -1,4 +1,5 @@
 ## Changes
+- Joining a running mission is quicker: the radio data arrives in a fraction of a second instead of several, and the server stutters much less when somebody joins.
 - New setting "Starting voice level": how loud you speak at the start of a mission, with an own level for group leaders if you want one.
 - New setting "Vehicle radio and intercom bar": show it always, only while you select an intercom network, or never.
 - Mission makers: `tre_api_fnc_calculateSignal` gives the signal between two antennas at any position. It takes the same arguments as ACRE2's function.
