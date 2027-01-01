@@ -22,6 +22,9 @@
 //   mutes                        prints who TeamSpeak shows as muted and whose voice the server holds back
 //   rejoin-client <old> <new>    that client leaves and comes back with another ID; its mute stays, as in TeamSpeak
 //   transmit / receive / drain   file-backed audio for test_duplex.py
+//   layout <channels>            speakers for receive / drain: 2, 6 (5.1) or 8 (7.1) channels
+//   talk <0|1>                   TeamSpeak reports that we stopped or started talking
+//   vad <0|1>                    TeamSpeak is on push-to-talk (0, the start) or voice activation (1)
 // With --duplex or --second after the channel metadata, report outgoing plugin
 // commands as "relay ...". --second also swaps the local and peer IDs.
 // Each command answers "done <command>" on stdout.
@@ -255,6 +258,13 @@ static const char *channelName(const uint64 channel) {
         default: return nullptr;
     }
 }
+static int g_outChannels = 2; // speaker layout of the received audio: 2, 6 (5.1) or 8 (7.1) channels
+static bool g_voiceActivation = false;
+static unsigned int fakeGetPreProcessorConfigValue(uint64, const char *ident, char **result) {
+    if (strcmp(ident, "vad") != 0) return 1;
+    *result = copyString(g_voiceActivation ? "true" : "false");
+    return 0;
+}
 static unsigned int fakeGetChannelList(uint64, uint64 **result) { *result = g_channels; return 0; }
 static unsigned int fakeGetChannelVariableAsString(uint64, uint64 channel, size_t flag, char **result) {
     const char *const name = channelName(channel);
@@ -284,6 +294,7 @@ typedef void (*ban_t)(uint64, anyID, uint64, uint64, int, anyID, const char *, c
 typedef void (*currentTab_t)(uint64);
 typedef void (*initMenus_t)(PluginMenuItem ***, char **);
 typedef void (*menuItem_t)(uint64, PluginMenuType, int, uint64);
+typedef void (*talkStatus_t)(uint64, int, int, anyID);
 typedef void (*captured_t)(uint64, short *, int, int, int *);
 typedef void (*playback_t)(uint64, anyID, short *, int, int);
 typedef void (*mixed_t)(uint64, short *, int, int, const unsigned int *, unsigned int *);
@@ -380,6 +391,13 @@ static void runCommands(HMODULE plugin, const int seconds) {
             auto moved = (move_t) GetProcAddress(plugin, "ts3plugin_onClientMoveEvent");
             moved(1, static_cast<anyID>(number), kChannel, 0, LEAVE_VISIBILITY, "");
             moved(1, static_cast<anyID>(channel), 0, kChannel, ENTER_VISIBILITY, "");
+        } else if (sscanf_s(text.c_str(), "layout %d", &number) == 1) {
+            g_outChannels = number == 6 || number == 8 ? number : 2;
+        } else if (sscanf_s(text.c_str(), "vad %d", &number) == 1) {
+            g_voiceActivation = number != 0;
+        } else if (sscanf_s(text.c_str(), "talk %d", &number) == 1) {
+            auto talk = (talkStatus_t) GetProcAddress(plugin, "ts3plugin_onTalkStatusChangeEvent");
+            talk(1, number ? STATUS_TALKING : STATUS_NOT_TALKING, 0, g_ownId);
         } else if (text == "manual-mute") {
             inputMute = MUTEINPUT_MUTED;
         } else if (text == "manual-unmute") {
@@ -401,11 +419,12 @@ static void runCommands(HMODULE plugin, const int seconds) {
                     if (fwrite(block, sizeof(short), 480, out) != 480) break;
                 } else {
                     if (!drain) playback(1, g_listenerId, block, 480, 1);
-                    short stereo[960] = {};
-                    const unsigned int speakers[] = {1, 2};
-                    unsigned int mask = 3;
-                    mixed(1, stereo, 480, 2, speakers, &mask);
-                    if (fwrite(stereo, sizeof(short), 960, out) != 960) break;
+                    short speaker[480 * 8] = {};
+                    const unsigned int speakers[] = {1, 2, 4, 8, 0x10, 0x20, 0x200, 0x400};
+                    unsigned int mask = (1u << g_outChannels) - 1;
+                    mixed(1, speaker, 480, g_outChannels, speakers, &mask);
+                    const size_t count = static_cast<size_t>(480) * g_outChannels;
+                    if (fwrite(speaker, sizeof(short), count, out) != count) break;
                 }
                 waitTick(start, b++);
             }
@@ -599,6 +618,7 @@ int main(int argc, char **argv) {
             funcs.createReturnCode = &fakeCreateReturnCode;
             funcs.getChannelList = &fakeGetChannelList;
             funcs.requestClientMove = &fakeRequestClientMove;
+            funcs.getPreProcessorConfigValue = &fakeGetPreProcessorConfigValue;
         }
         if (argc >= 9 && strcmp(argv[8], "--second") == 0) {
             g_ownId = 2;
