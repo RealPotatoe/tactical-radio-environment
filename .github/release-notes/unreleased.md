@@ -1,4 +1,5 @@
 ## Changes
+- **Radio report:** type `#trereport` in chat, or use the new key, to see why the last transmissions were heard or not, ready to copy when you ask for help. It holds no names and only your own side. `tools/compare_reports.py` compares the reports of two players.
 - Servers with many AI, vehicles and crates stutter less: looking after the radios takes much less time, most of all while somebody is in the arsenal (#124).
 - Joining a running mission is quicker: the radio data arrives in a fraction of a second instead of several, and the server stutters much less when somebody joins.
 - New setting "Starting voice level": how loud you speak at the start of a mission, with an own level for group leaders if you want one.
